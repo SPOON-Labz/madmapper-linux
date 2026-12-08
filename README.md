@@ -45,7 +45,7 @@ No Wine, Steam or distribution package is needed.
 | `./madmapper install <MadMapperSetup.exe>` | Downloads the runtime and installs MadMapper. Run it again with a newer installer to update. |
 | `./madmapper run [project]` | Starts the newest installed MadMapper. `project` is a Linux path to a `.madproject` folder or a `.mad` file. |
 | `./madmapper stop` | Stops MadMapper and its Wine processes. |
-| `./madmapper dpi <value>` | Sets the UI scale: 96 is 100%, 144 is 150%, 192 is 200%. |
+| `./madmapper scale <factor>` | Sets the UI scale: 1 is 100%, 1.25 is 125%, 2 is 200%. Applies at the next start. |
 | `./madmapper path` | Prints where everything is stored. |
 
 Environment variables:
@@ -77,6 +77,10 @@ NVIDIA and AMD graphics, other distributions. Reports are welcome.
   Input and Stage views blank each other: the Stage view was black in about
   60% of captured frames, against 0 of 60 on `x11`. That is why `x11` (through
   XWayland on Wayland desktops) is the default.
+- **Do not change the Wine DPI.** MadMapper is not DPI aware, so with any Wine
+  DPI other than 96 (winecfg, `LogPixels`) Wine stretches the window as a bitmap
+  and the interface gets blurry. `./madmapper scale` uses Qt's own scale factor
+  instead, which stays sharp.
 - **OpenGL only.** MadMapper's Direct3D output mode needs the NVIDIA DX interop
   extension, which Wine does not provide, so MadMapper falls back to OpenGL.
 - **Service discovery is off.** MadMapper logs that the Windows DNS-SD API is

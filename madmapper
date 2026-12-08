@@ -13,6 +13,7 @@ DATA_DIR="${MADMAPPER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/madmapper-linux
 PREFIX="$DATA_DIR/prefix"
 PROTON="$DATA_DIR/$GE_PROTON_VERSION"
 UMU="$DATA_DIR/umu-$UMU_VERSION/umu-run"
+SCALE_FILE="$DATA_DIR/ui-scale"
 DESKTOP_ENTRY="${XDG_DATA_HOME:-$HOME/.local/share}/applications/madmapper-linux.desktop"
 
 # x11 runs through XWayland on Wayland desktops. Wine's native Wayland driver
@@ -27,7 +28,7 @@ Usage: madmapper <command>
   install <MadMapperSetup.exe>  Download the runtime and install MadMapper
   run [project]                 Start MadMapper, optionally opening a project
   stop                          Stop MadMapper and its Wine processes
-  dpi <value>                   Set the UI scale (96 = 100%, 144 = 150%, 192 = 200%)
+  scale <factor>                Set the UI scale (1 = 100%, 1.25 = 125%, 2 = 200%)
   path                          Print where everything is stored
 
 Environment:
@@ -103,11 +104,14 @@ proton_run() {
     wayland) export PROTON_ENABLE_WAYLAND=1 ;;
     *) die "MADMAPPER_DISPLAY_DRIVER must be x11 or wayland, not '$DISPLAY_DRIVER'" ;;
   esac
-  # The UI scale comes from Wine's DPI setting (see the dpi command); keep Qt
-  # from scaling the rendered bitmap on top of it, which blurs the interface.
-  export QT_SCALE_FACTOR=1
-  export QT_AUTO_SCREEN_SCALE_FACTOR=0
-  export QT_ENABLE_HIGHDPI_SCALING=0
+  # MadMapper is not DPI aware, so Wine stretches its window as a bitmap for any
+  # Wine DPI other than 96 (at 120 dpi it saw a 1536x960 screen on a 1920x1200
+  # panel and came out blurred). Qt's own factor redraws the interface sharply.
+  local scale=1
+  [[ -f "$SCALE_FILE" ]] && scale="$(<"$SCALE_FILE")"
+  unset QT_AUTO_SCREEN_SCALE_FACTOR QT_ENABLE_HIGHDPI_SCALING QT_SCREEN_SCALE_FACTORS
+  export QT_SCALE_FACTOR="$scale"
+  export QT_SCALE_FACTOR_ROUNDING_POLICY=PassThrough
   "$UMU" "$@"
 }
 
@@ -197,13 +201,12 @@ cmd_stop() {
   WINEPREFIX="$PREFIX" "$PROTON/files/bin/wineserver" -k || true
 }
 
-cmd_dpi() {
-  [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || die "usage: madmapper dpi <value>, e.g. 96, 120, 144 or 192"
-  ((10#$1 >= 96 && 10#$1 <= 480)) || die "dpi must be between 96 and 480"
+cmd_scale() {
+  [[ $# -eq 1 && "$1" =~ ^[1-4](\.[0-9]{1,2})?$ ]] ||
+    die "usage: madmapper scale <factor>, between 1 and 4.99, e.g. 1, 1.25, 1.5 or 2"
   require_runtime
-  proton_run reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$((10#$1))" /f >/dev/null 2>&1 ||
-    die "could not write the DPI setting"
-  echo "UI scale set to $((10#$1)) dpi; restart MadMapper to apply it."
+  echo "$1" >"$SCALE_FILE"
+  echo "UI scale set to $1; restart MadMapper to apply it."
 }
 
 cmd_path() {
@@ -221,7 +224,7 @@ main() {
     install) cmd_install "$@" ;;
     run) cmd_run "$@" ;;
     stop) cmd_stop "$@" ;;
-    dpi) cmd_dpi "$@" ;;
+    scale) cmd_scale "$@" ;;
     path) cmd_path "$@" ;;
     -h | --help | help | "") usage ;;
     *)
