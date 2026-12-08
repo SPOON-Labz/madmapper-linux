@@ -35,6 +35,8 @@ as you would on Windows.
 - `bash`, `curl`, `tar`, `python3` and coreutils
 - X11, or Wayland with XWayland
 - About 4 GB of free disk space
+- Optional: `xdotool` and `xprop`, used to hide a stray black window (see
+  Known limits)
 
 No Wine, Steam or distribution package is needed.
 
@@ -77,6 +79,10 @@ NVIDIA and AMD graphics, other distributions. Reports are welcome.
   Input and Stage views blank each other: the Stage view was black in about
   60% of captured frames, against 0 of 60 on `x11`. That is why `x11` (through
   XWayland on Wayland desktops) is the default.
+- **A black "MadMapper" window on X11.** Wine keeps one of MadMapper's hidden
+  helper windows on screen. With `xdotool` and `xprop` installed the script
+  takes it off screen a few seconds after it appears; without them it stays.
+  Do not close it yourself: that quits MadMapper.
 - **Do not change the Wine DPI.** MadMapper is not DPI aware, so with any Wine
   DPI other than 96 (winecfg, `LogPixels`) Wine stretches the window as a bitmap
   and the interface gets blurry. `./madmapper scale` uses Qt's own scale factor

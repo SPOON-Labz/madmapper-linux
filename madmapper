@@ -182,18 +182,45 @@ cmd_install() {
   echo "Start it with: $0 run"
 }
 
+# On X11 Wine keeps one of MadMapper's hidden helper windows mapped, which
+# shows up as an extra black window titled "MadMapper". Closing it quits
+# MadMapper; unmapping it is harmless. Unmap every MadMapper window that is on
+# screen although Windows marks it hidden (no WS_VISIBLE), once it has been in
+# that state for two polls in a row.
+hide_stray_windows() {
+  command -v xdotool >/dev/null 2>&1 && command -v xprop >/dev/null 2>&1 || return 0
+  local ws_visible=$((0x10000000))
+  local window style suspects previous=""
+  while sleep 2; do
+    suspects=""
+    for window in $(xdotool search --onlyvisible --class 'madmapper' 2>/dev/null); do
+      style="$(xprop -id "$window" _WINE_HWND_STYLE 2>/dev/null | awk '{print $NF}')"
+      [[ "$style" =~ ^[0-9]+$ ]] || continue
+      ((style & ws_visible)) && continue
+      if [[ " $previous " == *" $window "* ]]; then
+        xdotool windowunmap "$window" 2>/dev/null || true
+      else
+        suspects+=" $window"
+      fi
+    done
+    previous="$suspects"
+  done
+}
+
 cmd_run() {
   [[ $# -le 1 ]] || die "usage: madmapper run [project]"
   require_runtime
   local executable
   executable="$(find_madmapper)"
+  local arguments=()
   if [[ $# -eq 1 ]]; then
-    local project
-    project="$(windows_path "$1")"
-    proton_run "$executable" "$project"
-  else
-    proton_run "$executable"
+    arguments+=("$(windows_path "$1")")
   fi
+  if [[ "$DISPLAY_DRIVER" == x11 ]]; then
+    hide_stray_windows &
+    trap 'kill "$!" 2>/dev/null || true' EXIT
+  fi
+  proton_run "$executable" "${arguments[@]}"
 }
 
 cmd_stop() {
