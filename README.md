@@ -48,7 +48,24 @@ No Wine, Steam or distribution package is needed.
 | `./madmapper run [project]` | Starts the newest installed MadMapper. `project` is a Linux path to a `.madproject` folder or a `.mad` file. |
 | `./madmapper stop` | Stops MadMapper and its Wine processes. |
 | `./madmapper scale <factor>` | Sets the UI scale: 1 is 100%, 1.25 is 125%, 2 is 200%. Applies at the next start. |
+| `./madmapper enable <feature>` | Turns a MadMapper feature on. Quit MadMapper first. |
+| `./madmapper disable <feature>` | Turns it off again. |
 | `./madmapper path` | Prints where everything is stored. |
+
+Features for `enable` and `disable`:
+
+| Feature | What it switches |
+|---|---|
+| `developer-mode` | MadMapper's developer tools |
+| `http-server` | MadMapper's internal HTTP control server on port 8024 |
+
+The HTTP server is an undocumented MadMapper interface. It listens on every
+network interface without authentication, so only enable it on a network you
+trust. Check it with:
+
+```bash
+curl 'http://127.0.0.1:8024/get?url=/mm/application/project_folder'
+```
 
 Environment variables:
 
@@ -68,6 +85,7 @@ graphics with Mesa 26.3, kernel 7.3 with ntsync, GE-Proton11-17.
 - Licence authorisation of the full version
 - The editor, opening projects, the Input and Stage views, GPU materials
 - 6 launches out of 6 without a crash on the `x11` driver
+- Developer mode, the HTTP server (port 8024) and OSCQuery (port 8010)
 
 Not tested yet: fullscreen outputs on a second screen, MIDI controllers, USB
 DMX interfaces, NDI, Spout, Notch blocks, TouchDesigner modules, video codecs,

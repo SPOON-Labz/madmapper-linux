@@ -29,7 +29,13 @@ Usage: madmapper <command>
   run [project]                 Start MadMapper, optionally opening a project
   stop                          Stop MadMapper and its Wine processes
   scale <factor>                Set the UI scale (1 = 100%, 1.25 = 125%, 2 = 200%)
+  enable <feature>              Turn a MadMapper feature on (MadMapper must be closed)
+  disable <feature>             Turn it off again
   path                          Print where everything is stored
+
+Features:
+  developer-mode  MadMapper's developer tools
+  http-server     MadMapper's internal HTTP control server on port 8024
 
 Environment:
   MADMAPPER_HOME            Data directory (default: ~/.local/share/madmapper-linux)
@@ -236,6 +242,29 @@ cmd_scale() {
   echo "UI scale set to $1; restart MadMapper to apply it."
 }
 
+madmapper_is_running() {
+  pgrep -f 'C:\\Program Files\\MadMapper[^\\]*\\MadMapper(Demo)?\.exe' >/dev/null 2>&1
+}
+
+# MadMapper keeps its preferences in the registry as the strings "true" and
+# "false", and writes them back when it quits.
+cmd_feature() {
+  local value="$1"
+  shift
+  [[ $# -eq 1 ]] || die "usage: madmapper enable|disable <developer-mode|http-server>"
+  local key
+  case "$1" in
+    developer-mode) key="developerMode" ;;
+    http-server) key="enableHttpServer" ;;
+    *) die "unknown feature '$1'; choose developer-mode or http-server" ;;
+  esac
+  require_runtime
+  madmapper_is_running && die "MadMapper is running and would overwrite the setting; quit it first"
+  proton_run reg add 'HKCU\Software\MadMapper\MadMapper' /v "$key" /t REG_SZ /d "$value" /f >/dev/null 2>&1 ||
+    die "could not write the setting"
+  echo "$1: $value"
+}
+
 cmd_path() {
   echo "data:    $DATA_DIR"
   echo "prefix:  $PREFIX"
@@ -252,6 +281,8 @@ main() {
     run) cmd_run "$@" ;;
     stop) cmd_stop "$@" ;;
     scale) cmd_scale "$@" ;;
+    enable) cmd_feature true "$@" ;;
+    disable) cmd_feature false "$@" ;;
     path) cmd_path "$@" ;;
     -h | --help | help | "") usage ;;
     *)
