@@ -40,6 +40,7 @@ Features:
 Environment:
   MADMAPPER_HOME            Data directory (default: ~/.local/share/madmapper-linux)
   MADMAPPER_DISPLAY_DRIVER  x11 (default) or wayland
+  UMU_RUNTIME_UPDATE        1 updates the Steam Linux Runtime at this start
 EOF
 }
 
@@ -104,6 +105,11 @@ proton_run() {
   export WINEPREFIX="$PREFIX"
   export PROTONPATH="$PROTON"
   export GAMEID="umu-default"
+  # umu-launcher asks the internet for a newer Steam Linux Runtime at every
+  # start. On a show network without internet MadMapper only opened five
+  # minutes later, when the wifi changed (measured with umu-launcher 1.4.4). A
+  # runtime that is not installed yet is still downloaded.
+  export UMU_RUNTIME_UPDATE="${UMU_RUNTIME_UPDATE:-0}"
   unset PROTON_ENABLE_WAYLAND
   case "$DISPLAY_DRIVER" in
     x11) [[ -n "${DISPLAY:-}" ]] || die "no X display found; install XWayland or set MADMAPPER_DISPLAY_DRIVER=wayland" ;;
