@@ -73,6 +73,7 @@ Environment variables:
 |---|---|---|
 | `MADMAPPER_HOME` | `~/.local/share/madmapper-linux` | Where the runtime and the Wine prefix live |
 | `MADMAPPER_DISPLAY_DRIVER` | `x11` | `x11` or `wayland` (see below) |
+| `UMU_RUNTIME_UPDATE` | `0` | `1` lets umu-launcher update the Steam Linux Runtime at this start (see Known limits) |
 
 Your Linux files are on drive `Z:` inside MadMapper.
 
@@ -85,11 +86,22 @@ graphics with Mesa 26.3, kernel 7.3 with ntsync, GE-Proton11-17.
 - Licence authorisation of the full version
 - The editor, opening projects, the Input and Stage views, GPU materials
 - 6 launches out of 6 without a crash on the `x11` driver
-- Developer mode, the HTTP server (port 8024) and OSCQuery (port 8010)
+- Developer mode, the HTTP server (port 8024) and OSCQuery (port 8010), driven
+  for hours by an external controller bridge
+- Show projects with 35 surfaces, 128 media and DMX fixtures
+- Art-Net output to a rig over ethernet (unicast, 50 fps) and Art-Net node
+  detection
+- A fullscreen output on a second screen
+- Movie playback
+- Audio input and BPM detection
+- A MIDI controller (Akai APC mini mk2) through the Control Surface module
+- NDI: sources from other computers are found and loaded, and MadMapper's own
+  NDI outputs are announced (the pictures were not checked)
+- A ten-hour run, across a suspend and resume of the computer
 
-Not tested yet: fullscreen outputs on a second screen, MIDI controllers, USB
-DMX interfaces, NDI, Spout, Notch blocks, TouchDesigner modules, video codecs,
-NVIDIA and AMD graphics, other distributions. Reports are welcome.
+Not tested yet: USB DMX interfaces, sACN, Spout, Notch blocks, TouchDesigner
+modules, which video codecs play, NVIDIA and AMD graphics, other
+distributions. Reports are welcome.
 
 ## Known limits
 
@@ -109,6 +121,22 @@ NVIDIA and AMD graphics, other distributions. Reports are welcome.
   extension, which Wine does not provide, so MadMapper falls back to OpenGL.
 - **Service discovery is off.** MadMapper logs that the Windows DNS-SD API is
   not available, so Bonjour discovery does not work.
+- **The Steam Linux Runtime is not updated.** umu-launcher looks online for a
+  newer one at every start, and on a network without internet MadMapper only
+  opened minutes later. The script turns that check off. To update the runtime,
+  start once with `UMU_RUNTIME_UPDATE=1 ./madmapper run`.
+- **Plug MIDI devices in before starting MadMapper.** A controller plugged in
+  while MadMapper runs was not listed until MadMapper was restarted (seen
+  once). The log also shows four errors about PipeWire MIDI ports at each
+  start; they can be ignored.
+- **Touch screens.** A touch on MadMapper's window used to abort it: its Qt
+  calls `GetPointerFrameTouchInfo`, which Wine does not implement. `./madmapper
+  run` now writes a `qt.conf` beside `MadMapper.exe` that turns Qt's pointer
+  messages off, and touches no longer crash it. Whether a touch acts as a
+  click was not checked. A `qt.conf` that is already there is left alone.
+- **Crash dumps are empty.** When MadMapper aborts, its own log only says a
+  crash was detected. The reason is in the system journal:
+  `journalctl -b | grep 'wine:'`.
 
 ## How it works
 
@@ -123,7 +151,12 @@ Both downloads are pinned to a version and verified against a checksum, so a
 show machine never changes runtime by itself. To move to a newer GE-Proton,
 change the version and checksum at the top of the script.
 
-umu-launcher keeps the Steam Linux Runtime in `~/.local/share/umu`.
+umu-launcher keeps the Steam Linux Runtime in `~/.local/share/umu`. It is
+downloaded at the first install and left as it is afterwards. It would
+look online for a newer one at every start, which held a start up for five
+minutes on a network without internet, so the script turns that check off
+(`UMU_RUNTIME_UPDATE=0`). A start with no internet at all has not been tried
+since. Set `UMU_RUNTIME_UPDATE=1` to let it update.
 
 ## Uninstall
 
