@@ -213,11 +213,25 @@ hide_stray_windows() {
   done
 }
 
+# A touch on MadMapper's window makes Qt call GetPointerFrameTouchInfo, which
+# Wine does not implement: MadMapper aborts at the first finger on a touch
+# screen (measured with GE-Proton11-17 and MadMapper 6.2.2, Qt 6.7.3). Qt's
+# nowmpointer option turns its pointer messages off. It is given in a qt.conf
+# beside the program: QT_QPA_PLATFORM=windows:nowmpointer reached MadMapper and
+# changed nothing (measured). A qt.conf already there is left as it is.
+disable_pointer_messages() {
+  local settings
+  settings="$(dirname "$1")/qt.conf"
+  [[ -e "$settings" ]] && return
+  printf '[Platforms]\nWindowsArguments = nowmpointer\n' >"$settings"
+}
+
 cmd_run() {
   [[ $# -le 1 ]] || die "usage: madmapper run [project]"
   require_runtime
   local executable
   executable="$(find_madmapper)"
+  disable_pointer_messages "$executable"
   local arguments=()
   if [[ $# -eq 1 ]]; then
     arguments+=("$(windows_path "$1")")
