@@ -21,6 +21,14 @@ DESKTOP_ENTRY="${XDG_DATA_HOME:-$HOME/.local/share}/applications/madmapper-linux
 # (measured with GE-Proton11-17 and MadMapper 6.2.2 on niri).
 DISPLAY_DRIVER="${MADMAPPER_DISPLAY_DRIVER:-x11}"
 
+# Each round sends three ARP requests for every address that does not answer,
+# 750 on a quiet /24: a round every 15 s is 50 a second on average.
+NODE_SWEEP_SECONDS="${MADMAPPER_NODE_SWEEP:-15}"
+# Networks larger than a /22 (1022 addresses) are not swept.
+SMALLEST_SWEPT_PREFIX=22
+MINIMUM_FREE_MEGABYTES=5120
+BACKGROUND_JOBS=()
+
 usage() {
   cat <<EOF
 Usage: madmapper <command>
@@ -28,6 +36,7 @@ Usage: madmapper <command>
   install <MadMapperSetup.exe>  Download the runtime and install MadMapper
   run [project]                 Start MadMapper, optionally opening a project
   stop                          Stop MadMapper and its Wine processes
+  doctor                        Check the installation, networks, Art-Net and MIDI before a show
   scale <factor>                Set the UI scale (1 = 100%, 1.25 = 125%, 2 = 200%)
   enable <feature>              Turn a MadMapper feature on (MadMapper must be closed)
   disable <feature>             Turn it off again
@@ -40,6 +49,7 @@ Features:
 Environment:
   MADMAPPER_HOME            Data directory (default: ~/.local/share/madmapper-linux)
   MADMAPPER_DISPLAY_DRIVER  x11 (default) or wayland
+  MADMAPPER_NODE_SWEEP      Seconds between searches for Art-Net nodes (default: 15, 0 turns it off)
   UMU_RUNTIME_UPDATE        1 updates the Steam Linux Runtime at this start
 EOF
 }
@@ -232,8 +242,72 @@ disable_pointer_messages() {
   printf '[Platforms]\nWindowsArguments = nowmpointer\n' >"$settings"
 }
 
+# Every IPv4 network this computer is connected to, as "interface
+# address/prefix" lines. An interface without a link (a cable unplugged, an
+# idle bridge) is left out.
+local_networks() {
+  local interface network
+  while read -r interface network; do
+    [[ "$(cat "/sys/class/net/$interface/carrier" 2>/dev/null)" == 1 ]] || continue
+    echo "$interface $network"
+  done < <(ip -4 -o addr show scope global up | awk '{print $2, $4}')
+}
+
+# The other addresses of a network such as 192.168.0.13/24, one per line.
+host_addresses() {
+  local address="${1%/*}" prefix="${1#*/}"
+  local a b c d
+  IFS=. read -r a b c d <<<"$address"
+  local own=$(((a << 24) | (b << 16) | (c << 8) | d))
+  local mask=$(((0xffffffff << (32 - prefix)) & 0xffffffff))
+  local first=$(((own & mask) + 1))
+  local last=$(((own | (~mask & 0xffffffff)) - 1))
+  local host
+  for ((host = first; host <= last; host++)); do
+    ((host == own)) && continue
+    echo "$((host >> 24 & 255)).$((host >> 16 & 255)).$((host >> 8 & 255)).$((host & 255))"
+  done
+}
+
+# Addresses on an interface whose hardware address Linux knows.
+known_neighbours() {
+  ip -4 neigh show dev "$1" nud reachable nud stale nud delay nud probe nud permanent
+}
+
+# MadMapper sends no Art-Net to a node until Linux knows the node's hardware
+# address, and under Wine nothing asks for it: SendARP, which MadMapper imports,
+# is a stub in Wine 11. Measured on a rig with GE-Proton11-17 and MadMapper
+# 6.2.2: nodes detected, no ARP request and no DMX leaving, until one ping to a
+# node started its DMX. A datagram to the discard port makes Linux ask, without
+# the rights ping or arping may need. Addresses already known are left alone.
+learn_neighbours() {
+  local interface network address known
+  while read -r interface network; do
+    ((${network#*/} >= SMALLEST_SWEPT_PREFIX)) || continue
+    known=" $(known_neighbours "$interface" | cut -d' ' -f1 | tr '\n' ' ')"
+    for address in $(host_addresses "$network"); do
+      [[ "$known" == *" $address "* ]] && continue
+      printf x >"/dev/udp/$address/9" || true
+    done
+  done < <(local_networks)
+} 2>/dev/null
+
+# Again every few seconds: Linux forgets a network's addresses when its cable
+# or adapter is replugged, and a node may be switched on after MadMapper.
+keep_neighbours_known() {
+  while :; do
+    learn_neighbours
+    sleep "$NODE_SWEEP_SECONDS"
+  done
+}
+
+stop_background_jobs() {
+  kill "${BACKGROUND_JOBS[@]}" 2>/dev/null || true
+}
+
 cmd_run() {
   [[ $# -le 1 ]] || die "usage: madmapper run [project]"
+  [[ "$NODE_SWEEP_SECONDS" =~ ^[0-9]+$ ]] || die "MADMAPPER_NODE_SWEEP must be a number of seconds, not '$NODE_SWEEP_SECONDS'"
   require_runtime
   local executable
   executable="$(find_madmapper)"
@@ -242,11 +316,130 @@ cmd_run() {
   if [[ $# -eq 1 ]]; then
     arguments+=("$(windows_path "$1")")
   fi
+  trap stop_background_jobs EXIT
   if [[ "$DISPLAY_DRIVER" == x11 ]]; then
     hide_stray_windows &
-    trap 'kill "$!" 2>/dev/null || true' EXIT
+    BACKGROUND_JOBS+=("$!")
+  fi
+  if ((NODE_SWEEP_SECONDS > 0)); then
+    keep_neighbours_known &
+    BACKGROUND_JOBS+=("$!")
   fi
   proton_run "$executable" "${arguments[@]}"
+}
+
+report() {
+  printf '%-5s %s\n' "$1" "$2"
+  [[ "$1" == ok ]] || DOCTOR_FOUND_PROBLEMS=1
+}
+
+check_installation() {
+  if [[ -x "$UMU" && -x "$PROTON/proton" && -d "$PREFIX" ]]; then
+    local executable
+    executable="$(find_madmapper)"
+    report ok "$(basename "$(dirname "$executable")"), $GE_PROTON_VERSION, umu-launcher $UMU_VERSION"
+  else
+    report fail "MadMapper is not installed; run: madmapper install <MadMapperSetup.exe>"
+    return 1
+  fi
+  local free_megabytes
+  free_megabytes="$(df --output=avail -BM "$DATA_DIR" | tail -n 1 | tr -dc '0-9')"
+  if ((free_megabytes < MINIMUM_FREE_MEGABYTES)); then
+    report warn "only $free_megabytes MB free on the disk MadMapper saves projects and logs to"
+  else
+    report ok "$((free_megabytes / 1024)) GB free on the disk"
+  fi
+}
+
+check_networks() {
+  learn_neighbours
+  sleep 2
+  local interface network devices found=0
+  while read -r interface network; do
+    found=1
+    if ((${network#*/} < SMALLEST_SWEPT_PREFIX)); then
+      report warn "$interface $network is too large to look for nodes on: Art-Net nodes there stay dark until something pings them"
+      continue
+    fi
+    devices="$(known_neighbours "$interface" | awk '{print $1}' | sort -V | tr '\n' ' ')"
+    if [[ -n "$devices" ]]; then
+      report ok "$interface $network reaches: $devices"
+    else
+      report warn "$interface $network: no other device answers"
+    fi
+  done < <(local_networks)
+  ((found)) || report fail "this computer is on no network"
+}
+
+# MadMapper saves its Art-Net interface by name, and a USB ethernet adapter is
+# named after the port it is plugged in (seen as eth0, enp0s13f0u1u4 and
+# enp0s20f0u1u4 for one adapter). Its log says which interface it sends on:
+# "Starting ArtNet interface: eth0 - 192.168.0.13" (MadMapper 6.2.2).
+check_artnet_interface() {
+  local log line interface address
+  log="$(find "$PREFIX/drive_c/users/steamuser/AppData/Roaming/MadMapper/MadMapper/Logs" -name 'MadMapper_*.log' 2>/dev/null | sort | tail -n 1)"
+  if [[ -z "$log" ]]; then
+    report warn "MadMapper has not run yet, so its Art-Net interface is unknown"
+    return
+  fi
+  line="$(grep -a -E '(Starting|Stopping) ArtNet interface: ' "$log" | tail -n 1 || true)"
+  if [[ "$line" != *"Starting ArtNet interface: "* ]]; then
+    report warn "MadMapper sends Art-Net on no interface (Preferences > DMX Output)"
+    return
+  fi
+  line="${line##*Starting ArtNet interface: }"
+  interface="${line% - *}"
+  address="${line##* - }"
+  address="${address%$'\r'}"
+  if [[ $'\n'"$(local_networks)" == *$'\n'"$interface $address/"* ]]; then
+    report ok "MadMapper sends Art-Net on $interface $address"
+  else
+    report fail "MadMapper sends Art-Net on $interface $address, which is not connected now: plug it in, or choose another interface in Preferences > DMX Output"
+  fi
+  local missing
+  missing="$(grep -a 'The selected DMX output ArtNet interface is not available: ' "$log" | tail -n 1 | tr -d '\r' || true)"
+  if [[ -n "$missing" ]]; then
+    missing="${missing##*not available: }"
+    report warn "the project asked for the Art-Net interface ${missing%.}, which was missing when it was opened"
+  fi
+}
+
+# Wine lists MIDI devices once, when MadMapper starts. Its log names each one
+# it opened: "Starting MIDI device APC mini mk2 Control".
+check_midi_devices() {
+  command -v aconnect >/dev/null 2>&1 || return 0
+  local log device devices
+  log="$(find "$PREFIX/drive_c/users/steamuser/AppData/Roaming/MadMapper/MadMapper/Logs" -name 'MadMapper_*.log' 2>/dev/null | sort | tail -n 1)"
+  devices="$(aconnect -l | sed -n "s/^client [0-9]*: '\(.*\)' \[type=kernel,card=.*/\1/p")"
+  if [[ -z "$devices" ]]; then
+    report ok "no MIDI device is plugged in"
+    return
+  fi
+  while read -r device; do
+    if ! madmapper_is_running; then
+      report ok "MIDI device plugged in: $device"
+    elif [[ -n "$log" ]] && grep -a -q -F "Starting MIDI device $device" "$log"; then
+      report ok "MadMapper opened the MIDI device $device"
+    else
+      report fail "the MIDI device $device was plugged in after MadMapper started: restart MadMapper to use it"
+    fi
+  done <<<"$devices"
+}
+
+cmd_doctor() {
+  [[ $# -eq 0 ]] || die "usage: madmapper doctor"
+  DOCTOR_FOUND_PROBLEMS=0
+  if check_installation; then
+    if madmapper_is_running; then
+      report ok "MadMapper is running"
+    else
+      report ok "MadMapper is not running; what follows about it is from its last run"
+    fi
+    check_artnet_interface
+    check_midi_devices
+  fi
+  check_networks
+  return "$DOCTOR_FOUND_PROBLEMS"
 }
 
 cmd_stop() {
@@ -300,6 +493,7 @@ main() {
     install) cmd_install "$@" ;;
     run) cmd_run "$@" ;;
     stop) cmd_stop "$@" ;;
+    doctor) cmd_doctor "$@" ;;
     scale) cmd_scale "$@" ;;
     enable) cmd_feature true "$@" ;;
     disable) cmd_feature false "$@" ;;

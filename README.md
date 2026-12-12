@@ -47,6 +47,7 @@ No Wine, Steam or distribution package is needed.
 | `./madmapper install <MadMapperSetup.exe>` | Downloads the runtime and installs MadMapper. Run it again with a newer installer to update. |
 | `./madmapper run [project]` | Starts the newest installed MadMapper. `project` is a Linux path to a `.madproject` folder or a `.mad` file. |
 | `./madmapper stop` | Stops MadMapper and its Wine processes. |
+| `./madmapper doctor` | Checks the installation, free disk space, the networks and the devices that answer on them, the Art-Net interface MadMapper sends on, and MIDI devices. Exits with 1 when something needs attention. |
 | `./madmapper scale <factor>` | Sets the UI scale: 1 is 100%, 1.25 is 125%, 2 is 200%. Applies at the next start. |
 | `./madmapper enable <feature>` | Turns a MadMapper feature on. Quit MadMapper first. |
 | `./madmapper disable <feature>` | Turns it off again. |
@@ -73,6 +74,7 @@ Environment variables:
 |---|---|---|
 | `MADMAPPER_HOME` | `~/.local/share/madmapper-linux` | Where the runtime and the Wine prefix live |
 | `MADMAPPER_DISPLAY_DRIVER` | `x11` | `x11` or `wayland` (see below) |
+| `MADMAPPER_NODE_SWEEP` | `15` | Seconds between two searches for Art-Net nodes while MadMapper runs; `0` turns them off (see Known limits) |
 | `UMU_RUNTIME_UPDATE` | `0` | `1` lets umu-launcher update the Steam Linux Runtime at this start (see Known limits) |
 
 Your Linux files are on drive `Z:` inside MadMapper.
@@ -121,6 +123,18 @@ distributions. Reports are welcome.
   extension, which Wine does not provide, so MadMapper falls back to OpenGL.
 - **Service discovery is off.** MadMapper logs that the Windows DNS-SD API is
   not available, so Bonjour discovery does not work.
+- **Art-Net needs the nodes' hardware addresses.** MadMapper found the nodes
+  but sent them no DMX until Linux knew their hardware (MAC) addresses, and
+  under Wine nothing asks for them: `SendARP`, which MadMapper imports, is not
+  implemented in Wine 11. One ping to a node started its DMX. `./madmapper run`
+  therefore sends a small datagram to every address of each connected network
+  every 15 seconds, which makes Linux ask. It was measured to fill Linux's
+  table, but has not run against a rig yet. Networks larger than a /22 (such
+  as Art-Net's classic 2.0.0.0/8) are not searched: ping the nodes there.
+- **The Art-Net interface is saved by name.** A USB ethernet adapter is named
+  after the port it is plugged in, so after moving it MadMapper reports that
+  the interface is not available and sends nothing until it is chosen again in
+  Preferences > DMX Output. `./madmapper doctor` shows this.
 - **The Steam Linux Runtime is not updated.** umu-launcher looks online for a
   newer one at every start, and on a network without internet MadMapper only
   opened minutes later. The script turns that check off. To update the runtime,
