@@ -82,75 +82,52 @@ Your Linux files are on drive `Z:` inside MadMapper.
 ## What works
 
 Tested on one machine: CachyOS (Arch), niri (Wayland), Intel Meteor Lake
-graphics with Mesa 26.3, kernel 7.3 with ntsync, GE-Proton11-17.
+graphics with Mesa 26.3, kernel 7.3 with ntsync, GE-Proton11-17, MadMapper
+6.2.2. The logs cover about 87 hours across 25 sessions from 10 to 15 December
+2026, including sessions of about 18 and 21 hours. That is wall-clock time from
+the first log line of a session to the last, so it includes time the
+application stayed open.
 
-- Installing MadMapper 6.2.2 and MadMapperDemo 6.1.3 from scratch
-- Licence authorisation of the full version
-- The editor, opening projects, the Input and Stage views, GPU materials
-- 6 launches out of 6 without a crash on the `x11` driver
-- Developer mode, the HTTP server (port 8024) and OSCQuery (port 8010), driven
-  for hours by an external controller bridge
-- Show projects with 35 surfaces, 128 media and DMX fixtures
-- Art-Net output to a rig over ethernet (unicast, 50 fps) and Art-Net node
-  detection
-- A fullscreen output on a second screen
-- Movie playback
-- Audio input and BPM detection
-- A MIDI controller (Akai APC mini mk2) through the Control Surface module
-- NDI: sources from other computers are found and loaded, and MadMapper's own
-  NDI outputs are announced (the pictures were not checked)
-- A ten-hour run, across a suspend and resume of the computer
+| Feature | Result |
+|---|---|
+| Install of 6.2.2 and of the 6.1.3 demo | Works |
+| Licence of the full version (SafeNet Sentinel HL) | Works |
+| Editor, opening and saving projects, Input and Stage views, GPU materials | Works |
+| Show projects with many surfaces, media, cue banks and DMX fixtures | Works |
+| Art-Net output (unicast and broadcast, up to 50 fps) and node detection | Works. See Known limits: the nodes' hardware addresses, and the interface name |
+| Fullscreen output on a second screen | Works |
+| Movie playback | Works for one `.mp4`. Other codecs were not tried |
+| Audio input (PipeWire, Pulse, Easy Effects) | Works |
+| Global BPM on Manual, on audio detection, and on Ableton Link | Works |
+| MIDI, including an Akai APC mini mk2 in the Control Surface module | Works when the device is plugged in before MadMapper starts |
+| Developer mode, HTTP server (port 8024), OSCQuery (port 8010) | Works, including hours of use from an external controller bridge |
+| NDI receive | Sources from other computers are found and loaded. The pictures were not checked |
+| NDI send | MadMapper announces and publishes its own outputs. The pictures were not checked |
+| Loopback and live inputs | Works |
+| Touch screen | A touch no longer aborts MadMapper. Whether it acts as a click was not checked |
+| Long runs, including across suspend and resume | Works. The longest sessions above stayed up overnight |
 
-Not tested yet: USB DMX interfaces, sACN, Spout, Notch blocks, TouchDesigner
-modules, which video codecs play, NVIDIA and AMD graphics, other
-distributions. Reports are welcome.
+Not tested yet: USB DMX interfaces, real sACN input or output, Spout,
+TouchDesigner modules, video codecs other than that one `.mp4`, NVIDIA and AMD
+graphics, other distributions. Reports are welcome.
 
 ## Known limits
 
-- **Native Wayland flickers.** With `MADMAPPER_DISPLAY_DRIVER=wayland` the
-  Input and Stage views blank each other: the Stage view was black in about
-  60% of captured frames, against 0 of 60 on `x11`. That is why `x11` (through
-  XWayland on Wayland desktops) is the default.
-- **A black "MadMapper" window on X11.** Wine keeps one of MadMapper's hidden
-  helper windows on screen. With `xdotool` and `xprop` installed the script
-  takes it off screen a few seconds after it appears; without them it stays.
-  Do not close it yourself: that quits MadMapper.
-- **Do not change the Wine DPI.** MadMapper is not DPI aware, so with any Wine
-  DPI other than 96 (winecfg, `LogPixels`) Wine stretches the window as a bitmap
-  and the interface gets blurry. `./madmapper scale` uses Qt's own scale factor
-  instead, which stays sharp.
-- **OpenGL only.** MadMapper's Direct3D output mode needs the NVIDIA DX interop
-  extension, which Wine does not provide, so MadMapper falls back to OpenGL.
-- **Service discovery is off.** MadMapper logs that the Windows DNS-SD API is
-  not available, so Bonjour discovery does not work.
-- **Art-Net needs the nodes' hardware addresses.** MadMapper found the nodes
-  but sent them no DMX until Linux knew their hardware (MAC) addresses, and
-  under Wine nothing asks for them: `SendARP`, which MadMapper imports, is not
-  implemented in Wine 11. One ping to a node started its DMX. `./madmapper run`
-  therefore sends a small datagram to every address of each connected network
-  every 15 seconds, which makes Linux ask. It was measured to fill Linux's
-  table, but has not run against a rig yet. Networks larger than a /22 (such
-  as Art-Net's classic 2.0.0.0/8) are not searched: ping the nodes there.
-- **The Art-Net interface is saved by name.** A USB ethernet adapter is named
-  after the port it is plugged in, so after moving it MadMapper reports that
-  the interface is not available and sends nothing until it is chosen again in
-  Preferences > DMX Output. `./madmapper doctor` shows this.
-- **The Steam Linux Runtime is not updated.** umu-launcher looks online for a
-  newer one at every start, and on a network without internet MadMapper only
-  opened minutes later. The script turns that check off. To update the runtime,
-  start once with `UMU_RUNTIME_UPDATE=1 ./madmapper run`.
-- **Plug MIDI devices in before starting MadMapper.** A controller plugged in
-  while MadMapper runs was not listed until MadMapper was restarted (seen
-  once). The log also shows four errors about PipeWire MIDI ports at each
-  start; they can be ignored.
-- **Touch screens.** A touch on MadMapper's window used to abort it: its Qt
-  calls `GetPointerFrameTouchInfo`, which Wine does not implement. `./madmapper
-  run` now writes a `qt.conf` beside `MadMapper.exe` that turns Qt's pointer
-  messages off, and touches no longer crash it. Whether a touch acts as a
-  click was not checked. A `qt.conf` that is already there is left alone.
-- **Crash dumps are empty.** When MadMapper aborts, its own log only says a
-  crash was detected. The reason is in the system journal:
-  `journalctl -b | grep 'wine:'`.
+| Limit | What happens | What to do |
+|---|---|---|
+| Native Wayland | With `MADMAPPER_DISPLAY_DRIVER=wayland` the Input and Stage views blank each other. The Stage view was black in about 60% of captured frames, against 0 of 60 on `x11`. | Leave the default, `x11` (XWayland on a Wayland desktop). |
+| A black "MadMapper" window on X11 | Wine keeps one of MadMapper's hidden helper windows on screen. Closing it quits MadMapper. | Install `xdotool` and `xprop`. The script then takes that window off screen a few seconds after it appears. |
+| Wine DPI | MadMapper is not DPI aware. Any Wine DPI other than 96 (winecfg, `LogPixels`) stretches the window as a bitmap and the interface gets blurry. | Use `./madmapper scale`. That uses Qt's own scale factor, which stays sharp. |
+| Direct3D output | That mode needs the NVIDIA DX interop extension, which Wine does not provide. The log shows MadMapper on OpenGL 4.6 (Mesa, Intel). | Use the OpenGL output. |
+| Bonjour / DNS-SD | MadMapper logs that the Windows DNS-SD API is not available. | None. Service discovery stays off. NDI itself still finds sources. |
+| Art-Net and hardware addresses | MadMapper finds nodes and sends them no DMX until Linux knows their hardware (MAC) addresses. `SendARP`, which MadMapper imports, is a stub in Wine 11. One ping to a node started its DMX. | `./madmapper run` sends a small datagram to every address of each connected network every 15 seconds (`MADMAPPER_NODE_SWEEP`). That filled Linux's neighbour table on one network. It has not been confirmed against a rig. Networks larger than a /22 (such as Art-Net's classic 2.0.0.0/8) are not searched: ping the nodes there. |
+| Art-Net interface name | MadMapper saves the interface by name. A USB ethernet adapter is named after the port it is plugged in, so the same adapter has appeared as `eth0`, `enp0s13f0u1u4` and `enp0s20f0u1u4`. After a move MadMapper reports the interface is not available and sends nothing. | Plug the adapter back into the same port, or choose the interface again in Preferences > DMX Output. `./madmapper doctor` shows a mismatch. |
+| Steam Linux Runtime updates | umu-launcher looks online for a newer runtime at every start. On a network without internet MadMapper only opened minutes later. | The script turns that check off. Update once with `UMU_RUNTIME_UPDATE=1 ./madmapper run`. A start with no internet at all has not been tried since. |
+| MIDI hotplug | Wine lists MIDI devices once, at start. A controller plugged in while MadMapper was running was not listed until MadMapper was restarted (seen once). Four errors about PipeWire MIDI ports at each start can be ignored. | Plug MIDI devices in before `./madmapper run`. |
+| Touch input | Qt calls `GetPointerFrameTouchInfo`, which Wine does not implement, so the first finger used to abort MadMapper (four times in one night). | `./madmapper run` writes a `qt.conf` beside `MadMapper.exe` that turns Qt's pointer messages off. No such abort has been seen since. A `qt.conf` that is already there is left alone. |
+| Notch blocks | Every start logs `Notch: CodeMeter runtime not found, Notch blocks are disabled`. | Notch does not run until a CodeMeter runtime Wine can see is installed. That has not been tried. |
+| USB webcams | A USB webcam was enumerated. Its media failed to load. Camera inputs saved from macOS (AVFoundation) also fail to load. | Not usable yet. |
+| Crash dumps | When MadMapper aborts, its own log only says a crash was detected, and the dump it writes is empty. | The reason is in the system journal: `journalctl -b | grep 'wine:'`. |
 
 ## How it works
 
